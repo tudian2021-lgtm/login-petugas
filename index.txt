@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login Petugas</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:420px;margin:0 auto;padding:16px;background:#f4f6f8}
+  .card{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
+  input,button{width:100%;padding:12px;font-size:16px;border-radius:8px;border:1px solid #ccc;box-sizing:border-box}
+  button{background:#1a73e8;color:#fff;border:0;margin-top:8px}
+  button:disabled{background:#9ab}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #eee}
+  .row span{text-align:right}
+  .hide{display:none}
+  .box{position:relative;width:100%}
+  video,canvas{width:100%;border-radius:10px;transform:scaleX(-1)}
+  canvas{position:absolute;left:0;top:0}
+  #msg{color:#c00;margin-top:8px;word-break:break-word}
+</style>
+</head>
+<body>
+<h2>Login Petugas</h2>
+
+<div class="card" id="s1">
+  <label>NIK / USER</label>
+  <input id="nik" placeholder="Masukkan NIK / USER" autocomplete="off">
+  <label style="display:block;margin-top:10px;font-size:14px">
+    <input type="checkbox" id="setuju" style="width:auto;margin-right:6px">
+    Saya menyetujui NIK dan foto wajah saya digunakan untuk verifikasi login dan absensi kegiatan.
+  </label>
+  <button id="btnCari" onclick="cari()">Cari Data</button>
+</div>
+
+<div class="card hide" id="s2">
+  <div class="row"><b>Nama</b><span id="d_nama"></span></div>
+  <div class="row"><b>Jabatan</b><span id="d_jab"></span></div>
+  <div class="row"><b>Kabupaten</b><span id="d_kab"></span></div>
+  <div class="row"><b>Kecamatan</b><span id="d_kec"></span></div>
+  <div class="row"><b>Desa</b><span id="d_desa" style="white-space:pre-line"></span></div>
+</div>
+
+<div class="card hide" id="s3">
+  <div class="box"><video id="vid" autoplay playsinline muted></video><canvas id="ov"></canvas></div>
+  <p id="status">Memuat model wajah…</p>
+  <button id="btnMasuk" disabled onclick="masuk()">Ambil Foto &amp; Masuk</button>
+</div>
+<p id="msg"></p>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.js"></script>
+<script>
+const https://script.google.com/macros/s/AKfycbx78j6tlvV_Fu_eUG09yHc6a04b4pcMjNrDua9CCqAUlf4SZ4fHEaoHabfqu9oc_OaCAA/exec = 'GANTI_DENGAN_URL_EXEC_APPS_SCRIPT';
+const TUJUAN  = new URLSearchParams(location.search).get('to') || 'form';
+const MODEL   = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/';
+let token = '', wajahOK = 0, lokasi = '', timer = null;
+
+const $ = id => document.getElementById(id);
+const err = t => { $('msg').textContent = t || ''; };
+const isi = (id, v) => { $(id).textContent = (v === undefined || v === null || v === '') ? '-' : v; };
+
+// Panggil Apps Script tanpa header khusus agar tidak kena preflight CORS
+async function api(data) {
+  const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(data) });
+  const teks = await res.text();
+  try { return JSON.parse(teks); }
+  catch (e) { throw new Error('Respons server tidak valid. Cek deployment "Siapa saja".'); }
+}
+
+async function cari() {
+  err();
+  if (!$('setuju').checked) return err('Centang persetujuan terlebih dahulu.');
+  $('btnCari').disabled = true;
+  try {
+    const r = await api({ aksi: 'cari', nik: $('nik').value });
+    if (!r.ok) { $('btnCari').disabled = false; return err(r.msg); }
+    token = r.token;
+    isi('d_nama', r.user.nama);
+    isi('d_jab',  r.user.jabatan);
+    isi('d_kab',  r.user.kab);
+    isi('d_kec',  r.user.kec);
+    isi('d_desa', (r.user.desa || []).join('\n'));
+    $('s1').classList.add('hide');
+    $('s2').classList.remove('hide');
+    $('s3').classList.remove('hide');
+    mulaiKamera();
+  } catch (e) {
+    $('btnCari').disabled = false;
+    err('Gagal terhubung: ' + e.message);
+  }
+}
+
+async function mulaiKamera() {
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+      throw new Error('Browser tidak mendukung kamera. Buka dengan Chrome atau Safari.');
+    if (navigator.geolocation) navigator.geolocation.getCurrentPosition(
+      p => lokasi = p.coords.latitude + ',' + p.coords.longitude, () => {});
+    await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL);
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    $('vid').srcObject = stream;
+    $('vid').onloadeddata = deteksi;
+  } catch (e) {
+    $('status').textContent = 'Kamera gagal';
+    err('Kamera tidak bisa dibuka: ' + e.message);
+  }
+}
+
+function deteksi() {
+  const v = $('vid'), c = $('ov');
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  const opt = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.6 });
+  timer = setInterval(async () => {
+    const hasil = await faceapi.detectAllFaces(v, opt);
+    const ctx = c.getContext('2d');
+    ctx.clearRect(0, 0, c.width, c.height);
+    if (hasil.length === 1) {
+      const b = hasil[0].box;
+      ctx.strokeStyle = '#0a0'; ctx.lineWidth = 3;
+      ctx.strokeRect(b.x, b.y, b.width, b.height);
+      wajahOK = Math.min(wajahOK + 1, 5);
+    } else wajahOK = 0;
+    const siap = wajahOK >= 3;
+    $('btnMasuk').disabled = !siap;
+    $('status').textContent = hasil.length === 0 ? 'Wajah tidak terdeteksi'
+      : hasil.length > 1 ? 'Hanya 1 wajah yang boleh terlihat'
+      : siap ? '✅ Wajah terdeteksi' : 'Tahan posisi…';
+  }, 400);
+}
+
+async function masuk() {
+  const v = $('vid'), cv = document.createElement('canvas');
+  cv.width = 480; cv.height = Math.round(480 * v.videoHeight / v.videoWidth);
+  cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+  const foto = cv.toDataURL('image/jpeg', 0.7);
+  $('btnMasuk').disabled = true; $('status').textContent = 'Menyimpan…'; err();
+  try {
+    const r = await api({ aksi: 'selesai', token, foto, lokasi, perangkat: navigator.userAgent, tujuan: TUJUAN });
+    if (!r.ok) { $('btnMasuk').disabled = false; return err(r.msg); }
+    clearInterval(timer);
+    v.srcObject.getTracks().forEach(t => t.stop());
+    location.href = r.url;
+  } catch (e) {
+    $('btnMasuk').disabled = false;
+    err('Gagal menyimpan: ' + e.message);
+  }
+}
+</script>
+</body>
+</html>
