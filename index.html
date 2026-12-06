@@ -20,6 +20,13 @@
 </style>
 </head>
 <body>
+  <script>
+window.onerror = function (m, s, l) {
+  var e = document.getElementById('msg');
+  if (e) e.textContent = 'Error JS: ' + m + ' (baris ' + l + ')';
+  return false;
+};
+</script>
 <h2>Login Petugas</h2>
 
 <div class="card" id="s1">
@@ -144,6 +151,7 @@ async function masuk() {
     err('Gagal menyimpan: ' + e.message);
   }
 }
+  document.querySelector('h2').textContent = 'Login Petugas ✓';
 </script>
 </body>
 </html>
