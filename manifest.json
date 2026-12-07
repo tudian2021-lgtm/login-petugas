@@ -1,7 +1,7 @@
 {
   "id": "/login-petugas/",
-  "name": "Login Petugas",
-  "short_name": "Login Petugas",
+  "name": "Login TPP Karangasem",
+  "short_name": "Login TPP",
   "description": "Aplikasi Login Petugas",
   "lang": "id-ID",
   "start_url": "/login-petugas/",
