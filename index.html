@@ -20,7 +20,7 @@
 </style>
 </head>
 <body>
-  <script>
+<script>
 window.onerror = function (m, s, l) {
   var e = document.getElementById('msg');
   if (e) e.textContent = 'Error JS: ' + m + ' (baris ' + l + ')';
@@ -34,7 +34,7 @@ window.onerror = function (m, s, l) {
   <input id="nik" placeholder="Masukkan NIK / USER" autocomplete="off">
   <label style="display:block;margin-top:10px;font-size:14px">
     <input type="checkbox" id="setuju" style="width:auto;margin-right:6px">
-    Saya menyetujui NIK dan foto wajah saya digunakan untuk verifikasi login dan absensi kegiatan.
+    Saya menyetujui NIK, foto wajah, dan data pengenal wajah saya disimpan untuk verifikasi login dan absensi kegiatan.
   </label>
   <button id="btnCari" onclick="cari()">Cari Data</button>
 </div>
@@ -59,13 +59,12 @@ window.onerror = function (m, s, l) {
 const API_URL = 'https://script.google.com/macros/s/AKfycbx78j6tlvV_Fu_eUG09yHc6a04b4pcMjNrDua9CCqAUlf4SZ4fHEaoHabfqu9oc_OaCAA/exec';
 const TUJUAN  = new URLSearchParams(location.search).get('to') || 'form';
 const MODEL   = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/';
-let token = '', wajahOK = 0, lokasi = '', timer = null;
+let token = '', wajahOK = 0, lokasi = '', timer = null, sibuk = false, terdaftar = false;
 
 const $ = id => document.getElementById(id);
 const err = t => { $('msg').textContent = t || ''; };
 const isi = (id, v) => { $(id).textContent = (v === undefined || v === null || v === '') ? '-' : v; };
 
-// Panggil Apps Script tanpa header khusus agar tidak kena preflight CORS
 async function api(data) {
   const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(data) });
   const teks = await res.text();
@@ -81,6 +80,7 @@ async function cari() {
     const r = await api({ aksi: 'cari', nik: $('nik').value });
     if (!r.ok) { $('btnCari').disabled = false; return err(r.msg); }
     token = r.token;
+    terdaftar = !!r.wajahTerdaftar;
     isi('d_nama', r.user.nama);
     isi('d_jab',  r.user.jabatan);
     isi('d_kab',  r.user.kab);
@@ -102,7 +102,12 @@ async function mulaiKamera() {
       throw new Error('Browser tidak mendukung kamera. Buka dengan Chrome atau Safari.');
     if (navigator.geolocation) navigator.geolocation.getCurrentPosition(
       p => lokasi = p.coords.latitude + ',' + p.coords.longitude, () => {});
-    await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL);
+    $('status').textContent = 'Memuat model wajah (pertama kali agak lama)…';
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL),
+      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL),
+      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL)
+    ]);
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
     $('vid').srcObject = stream;
     $('vid').onloadeddata = deteksi;
@@ -117,6 +122,7 @@ function deteksi() {
   c.width = v.videoWidth; c.height = v.videoHeight;
   const opt = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.6 });
   timer = setInterval(async () => {
+    if (sibuk) return;
     const hasil = await faceapi.detectAllFaces(v, opt);
     const ctx = c.getContext('2d');
     ctx.clearRect(0, 0, c.width, c.height);
@@ -130,28 +136,61 @@ function deteksi() {
     $('btnMasuk').disabled = !siap;
     $('status').textContent = hasil.length === 0 ? 'Wajah tidak terdeteksi'
       : hasil.length > 1 ? 'Hanya 1 wajah yang boleh terlihat'
-      : siap ? '✅ Wajah terdeteksi' : 'Tahan posisi…';
+      : siap ? (terdaftar ? '✅ Wajah terdeteksi, siap diverifikasi'
+                          : '✅ Login pertama: wajah Anda akan didaftarkan')
+      : 'Tahan posisi…';
   }, 400);
 }
 
+// Ambil beberapa sampel sidik wajah lalu rata-ratakan
+async function ambilDescriptor(n) {
+  const v = $('vid');
+  const opt = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.6 });
+  const hasil = [];
+  for (let i = 0; hasil.length < n && i < n * 4; i++) {
+    const d = await faceapi.detectSingleFace(v, opt).withFaceLandmarks().withFaceDescriptor();
+    if (d) hasil.push(Array.from(d.descriptor));
+    await new Promise(r => setTimeout(r, 250));
+  }
+  if (hasil.length < n) return null;
+  const avg = new Array(128).fill(0);
+  hasil.forEach(h => h.forEach((x, k) => { avg[k] += x / hasil.length; }));
+  return avg;
+}
+
 async function masuk() {
-  const v = $('vid'), cv = document.createElement('canvas');
-  cv.width = 480; cv.height = Math.round(480 * v.videoHeight / v.videoWidth);
-  cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
-  const foto = cv.toDataURL('image/jpeg', 0.7);
-  $('btnMasuk').disabled = true; $('status').textContent = 'Menyimpan…'; err();
+  if (sibuk) return;
+  sibuk = true; err();
+  $('btnMasuk').disabled = true;
+  $('status').textContent = 'Memindai wajah, tahan posisi…';
   try {
-    const r = await api({ aksi: 'selesai', token, foto, lokasi, perangkat: navigator.userAgent, tujuan: TUJUAN });
-    if (!r.ok) { $('btnMasuk').disabled = false; return err(r.msg); }
+    const v = $('vid');
+    const desc = await ambilDescriptor(3);
+    if (!desc) throw new Error('Wajah tidak terbaca jelas. Hadap lurus ke kamera dengan cahaya cukup, lalu coba lagi.');
+
+    const cv = document.createElement('canvas');
+    cv.width = 480; cv.height = Math.round(480 * v.videoHeight / v.videoWidth);
+    cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+    const foto = cv.toDataURL('image/jpeg', 0.7);
+
+    $('status').textContent = 'Memverifikasi…';
+    const r = await api({
+      aksi: 'selesai', token, foto, lokasi,
+      perangkat: navigator.userAgent, tujuan: TUJUAN,
+      descriptor: desc.map(x => Math.round(x * 10000) / 10000)
+    });
+    if (!r.ok) { err('❌ ' + r.msg); return; }
+
     clearInterval(timer);
     v.srcObject.getTracks().forEach(t => t.stop());
+    $('status').textContent = r.daftar ? '✅ Wajah terdaftar. Mengalihkan…' : '✅ Wajah cocok. Mengalihkan…';
     location.href = r.url;
   } catch (e) {
-    $('btnMasuk').disabled = false;
-    err('Gagal menyimpan: ' + e.message);
+    err(e.message);
+  } finally {
+    sibuk = false;
   }
 }
-  document.querySelector('h2').textContent = 'Login Petugas ✓';
 </script>
 </body>
 </html>
