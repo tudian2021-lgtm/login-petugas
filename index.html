@@ -5,25 +5,7 @@
 <meta name="theme-color" content="#1a73e8">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-const CACHE_NAME = 'login-petugas-pwa-v2';
 
-const APP_SHELL = [
-  './',
-  './index.html',
-  './manifest.json',
-  './icon-192.png',
-  './icon-512.png'
-];
-
-self.addEventListener('install', function(event) {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(function(cache) {
-        return cache.addAll(APP_SHELL);
-      })
-      .then(function() {
-        return self.skipWaiting();
-      })
   );
 });
 
