@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#1a73e8">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Login Petugas</title>
@@ -227,6 +229,19 @@ window.addEventListener('appinstalled', () => installArea.classList.add('hide'))
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./service-worker.js').catch((e) => console.warn('PWA service worker:', e));
+  });
+}
+</script>
+  <script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./service-worker.js')
+      .then(function (registration) {
+        console.log('Service Worker aktif:', registration.scope);
+      })
+      .catch(function (error) {
+        console.error('Service Worker gagal:', error);
+      });
   });
 }
 </script>
