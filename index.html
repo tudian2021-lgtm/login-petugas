@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Login Petugas</title>
+<meta name="theme-color" content="#1a73e8">
+<meta name="description" content="Aplikasi Login Petugas">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 <style>
   body{font-family:system-ui,sans-serif;max-width:420px;margin:0 auto;padding:16px;background:#f4f6f8}
   .card{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
@@ -17,6 +22,9 @@
   video,canvas{width:100%;border-radius:10px;transform:scaleX(-1)}
   canvas{position:absolute;left:0;top:0}
   #msg{color:#c00;margin-top:8px;word-break:break-word}
+  #installArea{margin:0 0 12px}
+  #btnInstall{background:#188038;font-weight:600}
+  #installHint{font-size:12px;color:#5f6368;margin:6px 2px 0}
 </style>
 </head>
 <body>
@@ -28,6 +36,11 @@ window.onerror = function (m, s, l) {
 };
 </script>
 <h2>Login Petugas</h2>
+
+<div id="installArea" class="hide">
+  <button id="btnInstall" type="button">⬇ INSTALL APLIKASI</button>
+  <p id="installHint">Pasang aplikasi ini agar bisa dibuka langsung dari ikon di layar HP.</p>
+</div>
 
 <div class="card" id="s1">
   <label>NIK / USER</label>
@@ -190,6 +203,31 @@ async function masuk() {
   } finally {
     sibuk = false;
   }
+}
+</script>
+
+<script>
+// PWA: tombol instalasi Android/Chrome
+let installPrompt = null;
+const installArea = document.getElementById('installArea');
+const installButton = document.getElementById('btnInstall');
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  installArea.classList.remove('hide');
+});
+installButton.addEventListener('click', async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  installArea.classList.add('hide');
+});
+window.addEventListener('appinstalled', () => installArea.classList.add('hide'));
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js').catch((e) => console.warn('PWA service worker:', e));
+  });
 }
 </script>
 </body>
